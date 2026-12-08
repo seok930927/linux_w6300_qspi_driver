@@ -1,0 +1,64 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/ {
+	compatible = "brcm,bcm2712";
+	fragment@0 {
+		target = <&spi0>;
+		__overlay__ {
+			status = "okay";
+			#address-cells = <1>;
+			#size-cells = <0>;
+			/* Native CS is required by the RP1 enhanced DMA adapter. */
+			cs-gpios = <0>;
+			num-cs = <1>;
+			pinctrl-names = "default";
+			pinctrl-0 = <&spi0_pins &spi0_cs_pins>;
+			w6300: ethernet@0 {
+				compatible = "wiznet,w6300";
+				reg = <0>;
+				spi-max-frequency = <10000000>;
+				spi-tx-bus-width = <1>;
+				spi-rx-bus-width = <1>;
+				/* Mode 0. W6300 also supports mode 3. */
+				interrupt-parent = <&gpio>;
+				interrupts = <25 8>; /* BCM25, IRQ_TYPE_LEVEL_LOW */
+				reset-gpios = <&gpio 24 1>; /* BCM24, active low */
+				pinctrl-names = "default";
+				pinctrl-0 = <&w6300_irq_pin &w6300_reset_pin>;
+				status = "okay";
+			};
+		};
+	};
+	fragment@1 {
+		target = <&spidev0>;
+		__overlay__ { status = "disabled"; };
+	};
+	fragment@2 {
+		target = <&spidev1>;
+		__overlay__ { status = "disabled"; };
+	};
+	fragment@3 {
+		target = <&gpio>;
+		__overlay__ {
+			w6300_irq_pin: w6300-irq-pin {
+				function = "gpio";
+				pins = "gpio25";
+				bias-pull-up;
+			};
+			w6300_reset_pin: w6300-reset-pin {
+				function = "gpio";
+				pins = "gpio24";
+				bias-pull-up;
+			};
+		};
+	};
+	fragment@4 {
+		target = <&spi0_cs_pins>;
+		__overlay__ {
+			function = "spi0";
+			pins = "gpio8";
+		};
+	};
+	__overrides__ {
+		speed = <&w6300>, "spi-max-frequency:0";
+	};
+};

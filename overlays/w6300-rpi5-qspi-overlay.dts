@@ -1,0 +1,20 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/dts-v1/;
+/plugin/;
+/include/ "w6300-rpi5-common.dtsi"
+/ {
+	fragment@5 {
+		target = <&spi0_pins>;
+		__overlay__ {
+			function = "spi0";
+			pins = "gpio9", "gpio10", "gpio11", "gpio1", "gpio0";
+		};
+	};
+	fragment@6 {
+		target = <&w6300>;
+		__overlay__ {
+			spi-tx-bus-width = <4>;
+			spi-rx-bus-width = <4>;
+		};
+	};
+};

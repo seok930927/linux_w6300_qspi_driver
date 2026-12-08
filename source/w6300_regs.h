@@ -1,0 +1,41 @@
+/* SPDX-License-Identifier: GPL-2.0-only */
+#ifndef W6300_REGS_H
+#define W6300_REGS_H
+
+#define W6300_COMMON 0
+#define W6300_SOCKET(n) (1 + 4 * (n))
+#define W6300_TX 2
+#define W6300_RX 3
+#define W6300_CIDR 0x0000
+#define W6300_CIDR2 0x0004
+#define W6300_SYCR0 0x2004
+#define W6300_SYCR1 0x2005
+#define W6300_SIMR 0x2114
+#define W6300_PHYSR 0x3000
+#define W6300_SHAR 0x4120
+#define W6300_CHPLCKR 0x41f4
+#define W6300_NETLCKR 0x41f5
+#define W6300_SN_MR 0x0000
+#define W6300_SN_CR 0x0010
+#define W6300_SN_IR 0x0020
+#define W6300_SN_IMR 0x0024
+#define W6300_SN_IRCLR 0x0028
+#define W6300_SN_SR 0x0030
+#define W6300_SN_TX_BSR 0x0200
+#define W6300_SN_TX_FSR 0x0204
+#define W6300_SN_TX_WR 0x020c
+#define W6300_SN_RX_BSR 0x0220
+#define W6300_SN_RX_RSR 0x0224
+#define W6300_SN_RX_RD 0x0228
+#define W6300_MACRAW 0x07
+#define W6300_SOCK_MACRAW 0x42
+#define W6300_CMD_OPEN 0x01
+#define W6300_CMD_CLOSE 0x10
+#define W6300_CMD_SEND 0x20
+#define W6300_CMD_RECV 0x40
+#define W6300_IR_SENDOK 0x10
+#define W6300_IR_TIMEOUT 0x08
+#define W6300_IR_RECV 0x04
+#define W6300_LINK_UP 0x01
+
+#endif
