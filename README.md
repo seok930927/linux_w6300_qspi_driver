@@ -94,6 +94,37 @@ OS에 따라 헤더 패키지 이름은 `linux-headers-rpi-2712`일 수 있습�
 
 먼저 일반 SPI overlay로 장치 식별과 기본 통신을 확인하고, 컨트롤러 준비 후 QSPI overlay로 전환하는 순서를 권장합니다.
 
+### 스크립트로 설치
+
+Raspberry Pi 5에서 저장소를 받은 후 `install.sh`를 실행합니다. 빌드, 모듈/overlay 설치, `config.txt` 설정까지 한 번에 처리합니다.
+
+```sh
+git clone https://github.com/seok930927/linux_w6300_qspi_driver.git
+cd linux_w6300_qspi_driver
+bash install.sh
+sudo reboot
+```
+
+| 명령 | 동작 |
+|---|---|
+| `bash install.sh` | 일반 SPI, 10 MHz로 설치 |
+| `bash install.sh qspi` | QSPI로 설치 |
+| `bash install.sh spi --speed 20000000` | 클럭 상한을 지정해 설치 |
+| `bash install.sh --uninstall` | `config.txt` 항목, overlay, 모듈 제거 |
+| `bash install.sh --help` | 옵션 설명 |
+
+- 실행 후에는 **매번 재부팅**해야 적용됩니다.
+- SPI ↔ QSPI 전환이나 속도 변경은 원하는 옵션으로 다시 실행하면 됩니다. `config.txt`에는 표시 주석으로 감싼 블록 하나만 남습니다.
+- 빌드 도구와 커널 헤더가 없으면 `apt-get`으로 설치하므로 네트워크 연결이 필요합니다.
+- `config.txt`는 처음 실행할 때 `config.txt.w6300.bak`로 백업합니다.
+- `config.txt`에 직접 쓴 `dtoverlay=w6300-rpi5-...` 줄이 있으면 중복 적용을 막기 위해 중단합니다. 해당 줄을 지운 후 다시 실행하세요.
+- `qspi`는 overlay만 QSPI로 바꿉니다. QD2/QD3 배선과 [컨트롤러 준비](docs/RP1_QSPI.md)는 직접 해야 하며, 준비되지 않은 상태에서는 probe가 실패합니다.
+- 커널 업데이트 후에는 스크립트를 다시 실행해 모듈을 새로 빌드하세요.
+
+재부팅 후 확인 방법은 아래 "재부팅 후"와 같습니다.
+
+### 수동 설치
+
 ```sh
 sudo make install
 sudo install -m 644 overlays/w6300-rpi5-*.dtbo /boot/firmware/overlays/
