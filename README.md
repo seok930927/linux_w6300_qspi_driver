@@ -88,7 +88,7 @@ The current implementation targets Espressif's RP1 generic enhanced-message adap
 
 The 2 address bytes and the 1 dummy byte are sent as a single **3-byte quad address transfer**. This avoids the adapter's quad-write `WAIT_CYCLES` limitation while keeping the W6300 dummy clocks. The actual waveform still needs to be verified.
 
-[Controller preparation](docs/RP1_QSPI.md) lists the pinned upstream revision and the build procedure. Do not replace the controller modules while existing SPI devices are in use. After changing the controller, it must be rebuilt on every kernel update.
+`install-qspi.sh` automates this preparation; see [Install QSPI with the script](#install-qspi-with-the-script). [Controller preparation](docs/RP1_QSPI.md) lists the pinned upstream revision and the manual build procedure. Do not replace the controller modules while existing SPI devices are in use. After changing the controller, it must be rebuilt on every kernel update.
 
 ## Install and start
 
@@ -119,10 +119,51 @@ sudo reboot
 - Missing build tools and kernel headers are installed with `apt-get`, so a network connection is required.
 - `config.txt` is backed up as `config.txt.w6300.bak` on the first run.
 - If `config.txt` contains a hand-written `dtoverlay=w6300-rpi5-...` line, the script stops to avoid applying the overlay twice. Remove that line and run it again.
-- `qspi` only switches the overlay to QSPI. The QD2/QD3 wiring and the [controller preparation](docs/RP1_QSPI.md) are up to you; without them the probe fails.
+- `bash install.sh qspi` only switches the overlay to QSPI; it does not prepare the controller. Without the patched controller the probe fails. To set up QSPI in one step, use `install-qspi.sh` below.
 - After a kernel update, run the script again to rebuild the module.
 
 The checks after the reboot are the same as in "After the reboot" below.
+
+### Install QSPI with the script
+
+`install-qspi.sh` does everything QSPI needs in one run: it builds the patched RP1 SPI controller modules, installs them, and then installs the W6300 driver in QSPI mode (by running `install.sh qspi`). Wire QD2/QD3 first.
+
+```sh
+git clone https://github.com/seok930927/linux_w6300_qspi_driver.git
+cd linux_w6300_qspi_driver
+bash install-qspi.sh
+sudo reboot
+bash install-qspi.sh --status
+```
+
+| Command | Action |
+|---|---|
+| `bash install-qspi.sh` | Replace the controller and install the driver in QSPI mode at 10 MHz |
+| `bash install-qspi.sh --speed 20000000` | Same, with a given clock ceiling |
+| `bash install-qspi.sh --status` | Show whether the patched controller is installed and loaded, and whether the W6300 is bound |
+| `bash install-qspi.sh --uninstall` | Remove the patched controller, the driver, the overlays and the `config.txt` entry |
+| `bash install-qspi.sh --kernel-source DIR` | Build the controller from a full kernel source tree you provide |
+| `bash install-qspi.sh --allow-backport` | Allow building from a same-series kernel source when no exact version match is found |
+| `bash install-qspi.sh --yes` | Skip the confirmation question |
+| `bash install-qspi.sh --help` | Show the options |
+
+What it does:
+
+1. Prints warnings and asks for confirmation.
+2. Downloads [espressif/esp-hosted-linux](https://github.com/espressif/esp-hosted-linux) at the pinned commit `55c186fb96b003489e204bcb1c760a189d2c0998` and refuses to continue if the checkout differs.
+3. Runs Espressif's helper, which downloads the Raspberry Pi kernel source, applies the controller patches and builds `spi-dw.ko` and `spi-dw-mmio.ko` against the running kernel.
+4. Installs the two modules to `/lib/modules/<kernel>/updates/` and checks that the system now resolves to them. The stock modules are not deleted.
+5. Runs `install.sh qspi`.
+
+Read this before using it:
+
+- **The controller driver is shared by all SPI buses (SPI0–SPI5), not only the W6300.** Devices on other SPI buses will run on the patched controller and may stop working. Devices on SPI0 stop working in any case, because the overlay takes over SPI0.
+- **The kernel source version must match.** The helper requires source with exactly the running kernel version, but it downloads the newest source of that kernel series. If your kernel is not the newest, the build stops with `Kernel source X does not match`. Either pass `--kernel-source DIR` with matching source, or pass `--allow-backport` to accept the same-series source. Backport is off by default because it builds a driver used by every SPI bus from a different source version.
+- The controller is not swapped live. The patched modules are loaded at the next boot.
+- After a kernel update the new kernel has no patched controller, so QSPI stops working until you run the script again.
+- If the Pi does not boot or SPI misbehaves afterwards, put the SD card in another computer and delete the `dtoverlay=w6300-rpi5-qspi` line from `config.txt` on the boot partition. With no SPI bus enabled the controller modules are not loaded. Then run `bash install-qspi.sh --uninstall`.
+- Build files are kept under `~/.cache/w6300-driver/`.
+- This path has not been validated on hardware yet.
 
 ### Manual install
 
@@ -185,7 +226,7 @@ Causes for the messages shown by `dmesg | grep -i w6300`.
 | Message / symptom | Cause | What to check |
 |---|---|---|
 | `unexpected chip ID xxxx:xx (expected 6100:11)` | The chip ID was read incorrectly | Wiring, power, reset, HOST MODE pins, clock speed. In QSPI, the controller's phase/dummy handling |
-| `controller needs both TX-quad and RX-quad support` | The SPI0 controller does not support quad transfers | Whether the [controller preparation](docs/RP1_QSPI.md) was done first |
+| `controller needs both TX-quad and RX-quad support` | The SPI0 controller does not support quad transfers | Whether the patched controller is installed and loaded: `bash install-qspi.sh --status`. See [controller preparation](docs/RP1_QSPI.md) |
 | `INTn interrupt is required` | No interrupt in the DT | Whether the overlay is applied, the `interrupts` property |
 | Probe fails without a message (`-EINVAL`) | TX/RX bus widths differ or are not 1/4, or the SPI mode is not 0/3 | `spi-tx-bus-width`, `spi-rx-bus-width`, `spi-cpol`/`spi-cpha` in the DT |
 | Probe fails without a message (`-EMSGSIZE`) | The controller's maximum transfer size is too small | The controller driver's transfer/message size limits |

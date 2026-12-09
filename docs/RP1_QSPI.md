@@ -9,7 +9,23 @@ Reference controller source:
 - Helper: `host/rpi5_spi_hd/build-rp1-quad-modules.sh`
 - Adapter: `host/rpi5_spi_hd/kernel-patches-mainline/0003-spi-dw-rp1-generic-enhanced-dma.patch`
 
-The helper and patches belong to the controller layer and can be used without loading the ESP network driver. This W6300 repository does not vendor or silently execute their code.
+The helper and patches belong to the controller layer and can be used without loading the ESP network driver. This W6300 repository does not vendor their code. It is downloaded and executed only when you run `install-qspi.sh` or follow the manual steps below.
+
+## Automated setup
+
+`install-qspi.sh` in the repository root performs the steps on this page and then installs the W6300 driver in QSPI mode:
+
+```sh
+bash install-qspi.sh
+sudo reboot
+bash install-qspi.sh --status
+```
+
+It prints warnings and asks for confirmation before changing anything. It then fetches the pinned commit above (and stops if the checkout differs), runs the helper, installs the two built controller modules under the running kernel's `updates/` directory, runs `depmod` and verifies that `spi_dw` and `spi_dw_mmio` resolve to the new files. It does not use the helper's `--load` live replacement; the patched modules are loaded at the next boot. The distribution's original module files are left in place.
+
+The helper requires kernel source with exactly the running kernel version. When it finds none, `install-qspi.sh` stops unless you pass `--kernel-source DIR` or explicitly accept a same-series source with `--allow-backport`. See the README for all options and for recovery steps.
+
+The rest of this page describes the same procedure by hand.
 
 ## Build first
 
