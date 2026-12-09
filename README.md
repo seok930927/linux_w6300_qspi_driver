@@ -19,6 +19,7 @@ flowchart TD
 - TCP/UDP/IPv4/IPv6는 **Linux 네트워크 스택**에서 처리합니다. W6300 TOE 소켓 API를 노출하는 드라이버가 아닙니다.
 - QSPI는 RP1 하드웨어 SPI0를 사용합니다. 사용자 공간 `piolib`/PIO 프로그램은 사용하지 않습니다.
 - 일반 SPI도 지원하며, DT의 TX/RX bus width가 둘 다 1이면 SPI, 둘 다 4이면 QSPI입니다. 실패 시 전송 방식을 임의로 바꾸지 않습니다.
+- **기본값은 일반 SPI입니다.** 저장소 이름과 달리 QSPI는 QSPI overlay를 선택했을 때만 켜집니다.
 
 ## 구현 내용
 
@@ -70,6 +71,8 @@ make test
 
 OS에 따라 헤더 패키지 이름은 `linux-headers-rpi-2712`일 수 있습니다. `/lib/modules/$(uname -r)/build`가 올바른 커널을 가리키는지 확인하세요. 빌드 머신의 `.ko`를 다른 아키텍처/커널의 Pi에 복사해서 사용하면 안 됩니다.
 
+커널이 업데이트되면 `w6300.ko`도 새 커널 헤더로 다시 빌드하고 설치해야 합니다. DKMS 등록은 제공하지 않습니다.
+
 ## QSPI 컨트롤러 준비
 
 **이 네트워크 모듈만 설치해도 RP1 QSPI 기능이 생기는 것은 아닙니다.** SPI0 컨트롤러 드라이버가 TX-quad, RX-quad와 아래의 연속 phase 전송을 지원해야 합니다.
@@ -118,6 +121,13 @@ ethtool -i eth1
 sudo ip link set eth1 up
 ```
 
+어느 모드로 붙었는지는 `dmesg`의 등록 메시지로 확인합니다.
+
+```text
+w6300 spi0.0: eth1: W6300 MACRAW, SPI 1-1-1, clock ceiling 10000000 Hz
+w6300 spi0.0: eth1: W6300 MACRAW, QSPI 1-4-4, clock ceiling 10000000 Hz
+```
+
 `eth1`은 실제 생성된 이름으로 바꿉니다. DHCP는 NetworkManager/systemd-networkd 등 **현재 OS에서 사용하는 네트워크 관리자 하나**로 설정하세요. 예를 들어 NetworkManager 사용 환경에서는:
 
 ```sh
@@ -135,6 +145,29 @@ ip -br addr show eth1
 4. 반복적인 `ip link set down/up`, 모듈 해제/재로딩, 케이블 분리, SPI 오류 시 복구를 확인합니다.
 
 실측 결과를 얻기 전에는 W5500 대비 속도 향상이나 QSPI 최대 안정 클럭을 단정하지 않습니다.
+
+## 문제 해결
+
+`dmesg | grep -i w6300`에 나오는 메시지별 원인입니다.
+
+| 메시지 / 증상 | 원인 | 확인할 것 |
+|---|---|---|
+| `unexpected chip ID xxxx:xx (expected 6100:11)` | 칩 ID를 잘못 읽음 | 배선, 전원, 리셋, HOST MODE 핀, 클럭 속도. QSPI라면 컨트롤러의 phase/dummy 처리 |
+| `controller needs both TX-quad and RX-quad support` | SPI0 컨트롤러가 quad 전송을 지원하지 않음 | [컨트롤러 준비](docs/RP1_QSPI.md)를 먼저 수행했는지 |
+| `INTn interrupt is required` | DT에 인터럽트가 없음 | overlay 적용 여부, `interrupts` 속성 |
+| 메시지 없이 probe 실패 (`-EINVAL`) | TX/RX bus width가 서로 다르거나 1/4가 아님, 또는 SPI 모드가 0/3이 아님 | DT의 `spi-tx-bus-width`, `spi-rx-bus-width`, `spi-cpol`/`spi-cpha` |
+| 메시지 없이 probe 실패 (`-EMSGSIZE`) | 컨트롤러의 최대 전송 크기가 너무 작음 | 컨트롤러 드라이버의 전송/메시지 크기 제한 |
+| `I/O or framing error N; resetting` | 동작 중 SPI 오류, 비정상 패킷 길이 또는 송신 타임아웃 | 반복되면 배선 길이, 클럭 속도, 전원 노이즈 |
+| `using a random MAC; ...` | 오류 아님. DT에 MAC이 없어 임의 주소 사용 | 고정이 필요하면 `local-mac-address` 지정 |
+| 아무 메시지도 없음 | 모듈이 로드되지 않았거나 overlay가 적용되지 않음 | `lsmod`, `config.txt`의 `dtoverlay` 줄, `.dtbo` 설치 위치 |
+
+## 알려진 문제
+
+코드 검토에서 확인했으며 아직 수정하지 않았습니다.
+
+- **IRQ 마스크 경쟁.** 인터럽트 핸들러와 서비스 워커가 서로 다른 CPU에서 겹치면 마스크 플래그와 실제 IRQ 상태가 어긋날 수 있습니다. 이 경우 커널이 `Unbalanced enable for IRQ` 경고를 내고 INTn이 꺼진 채 남아, 드라이버가 1초(송신 대기 중에는 10 ms) 폴링으로만 동작합니다. 인터페이스를 down/up 해도 복구되지 않으며 모듈을 다시 로드해야 합니다.
+- **TX 공간 부족 시 재초기화.** TX 버퍼 여유가 프레임보다 작으면 재시도하지 않고 칩을 재초기화합니다. 한 번에 한 프레임만 보내므로 실제로 발생할 가능성은 낮습니다.
+- **TX는 프레임 단위 처리.** 프레임마다 SENDOK를 기다린 후 다음 프레임을 받습니다. RX와 달리 일괄 처리가 아니므로 송신 처리량이 수신보다 낮을 것으로 예상합니다.
 
 ## 출처
 
