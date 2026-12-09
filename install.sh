@@ -9,18 +9,20 @@ MODE=spi
 SPEED=10000000
 ACTION=install
 FORCE=0
+YES=0
 BEGIN_MARK="# >>> w6300 driver (managed by install.sh) >>>"
 END_MARK="# <<< w6300 driver <<<"
 
 usage() {
 	cat <<'EOF'
-Usage: bash install.sh [spi|qspi] [--speed HZ] [--force]
+Usage: bash install.sh [spi|qspi] [--speed HZ] [--yes] [--force]
        bash install.sh --uninstall
 
   spi          Plain SPI (default). Works with the stock SPI0 controller.
   qspi         QSPI. Needs QD2/QD3 wired and the RP1 quad controller modules
                from docs/RP1_QSPI.md; this script does not build those.
   --speed HZ   SPI clock ceiling in Hz (default 10000000).
+  --yes        Do not ask for confirmation after the warnings.
   --force      Skip the Raspberry Pi 5 (BCM2712) check.
   --uninstall  Remove the config.txt entry, the overlays and the module.
 
@@ -49,6 +51,7 @@ while [ $# -gt 0 ]; do
 		;;
 	--speed=*) SPEED=${1#*=} ;;
 	--uninstall) ACTION=uninstall ;;
+	--yes | -y) YES=1 ;;
 	--force) FORCE=1 ;;
 	-h | --help)
 		usage
@@ -126,6 +129,66 @@ fi
 if sed "\|^$BEGIN_MARK\$|,\|^$END_MARK\$|d" "$CONFIG" |
 	grep -q '^[[:space:]]*dtoverlay=w6300-rpi5-'; then
 	die "$CONFIG already has a hand-written dtoverlay=w6300-rpi5-... line; remove it first"
+fi
+
+# SPI devices that exist now, except the W6300 itself.
+other_spi_devices() {
+	local d drv
+	for d in /sys/bus/spi/devices/*; do
+		if [ ! -e "$d" ]; then
+			continue
+		fi
+		drv="no driver"
+		if [ -L "$d/driver" ]; then
+			drv=$(basename "$(readlink -f "$d/driver")")
+		fi
+		if [ "$drv" != w6300 ]; then
+			echo "       $(basename "$d") ($drv)"
+		fi
+	done
+	return 0
+}
+
+echo "WARNING - read before continuing"
+echo
+echo "  1. SPI0 will be used exclusively by the W6300."
+echo "     Other devices on SPI0 (CE0 and CE1) will stop working, and"
+echo "     /dev/spidev0.0 and /dev/spidev0.1 will disappear."
+OTHERS=$(other_spi_devices)
+if [ -n "$OTHERS" ]; then
+	echo "     SPI devices present on this system right now:"
+	echo "$OTHERS"
+fi
+echo
+echo "  2. These GPIOs will be taken (BCM numbers); nothing else may use them:"
+echo "       GPIO8  CSn    GPIO9  MISO/QD1   GPIO10 MOSI/QD0   GPIO11 SCLK"
+echo "       GPIO25 INTn   GPIO24 RSTn"
+if [ "$MODE" = qspi ]; then
+	echo "       GPIO1  QD2    GPIO0  QD3"
+	echo "     GPIO0/GPIO1 are the HAT EEPROM pins (ID_SD/ID_SC). A HAT or any"
+	echo "     other device on those pins will conflict."
+fi
+echo
+echo "  3. Other changes and limits:"
+echo "       - $CONFIG is edited (the original is kept as config.txt.w6300.bak)."
+echo "       - A kernel module and two overlays are installed; missing build"
+echo "         packages are installed with apt-get."
+echo "       - Nothing takes effect until you reboot."
+echo "       - After a kernel update this script must be run again."
+echo "       - This driver has not been validated on hardware yet; see"
+echo "         'Known issues' in README.md."
+if [ "$MODE" = qspi ]; then
+	echo "       - QSPI also needs the patched RP1 SPI controller, which this"
+	echo "         script does not install. Use install-qspi.sh for that."
+fi
+echo
+if [ "$YES" -eq 0 ]; then
+	[ -t 0 ] || die "not running on a terminal; pass --yes to confirm"
+	read -r -p "Continue? [y/N] " ANSWER
+	case "$ANSWER" in
+	y | Y | yes | YES) ;;
+	*) die "aborted" ;;
+	esac
 fi
 
 step "Checking build tools and kernel headers ($KREL)"
